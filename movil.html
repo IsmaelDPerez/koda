@@ -430,9 +430,10 @@ function pintar() {
         $(idL).innerHTML = ord.length ? vis.map(tarjeta).join('') : `<div class="card"><div class="empty">${vacio}</div></div>`;
         $(idM).innerHTML = ord.length > 3 ? `<button class="more" onclick="verTodo.${clave} = !verTodo.${clave}; pintar()">${todos ? 'Show less' : `Show all ${plural} (${ord.length})`}</button>` : '';
     };
+    const enT = {}; cu.filter(esTarjeta).forEach(t => { const g = deudaPorSobre(t); Object.keys(g).forEach(k => { if (k !== 'No envelope') enT[k] = (enT[k] || 0) + g[k]; }); });
     lista('l-sobres', 'm-sobres', so.map(s => Object.assign({}, s, { _p: (Number(s.monto) || 0) < 0 ? -1 : pct(Number(s.monto) || 0, Number(s.meta) || 0) })), s => {
         const m = Number(s.monto) || 0, g = Number(s.meta) || 0, p = pct(m, g);
-        return `<div class="bc" onclick="abrirDet('sobre','${esc(s.id)}')"><div class="top"><div class="nm">${esc(s.nombre)}</div><div class="vl">${money(m)}</div></div>${g ? `<div class="bar"><div style="width:${p}%"></div></div><div class="sb"><span>${Math.round(p)}% of ${money(g)}</span><span>${m >= g ? 'Full' : money(g - m) + ' to go'}</span></div>` : ''}</div>`;
+        return `<div class="bc" onclick="abrirDet('sobre','${esc(s.id)}')"><div class="top"><div class="nm">${esc(s.nombre)}</div><div class="vl">${money(m)}</div></div>${g ? `<div class="bar"><div style="width:${p}%"></div></div><div class="sb"><span>${Math.round(p)}% of ${money(g)}</span><span>${m >= g ? 'Full' : money(g - m) + ' to go'}</span></div>` : ''}${enT[s.nombre] ? `<div class="sb" style="color:var(--cy)"><span>${money(enT[s.nombre])} on card</span><span>set aside</span></div>` : ''}</div>`;
     }, 'sobres', 'No envelopes yet.', 'envelopes');
     lista('l-metas', 'm-metas', me.map(m => Object.assign({}, m, { _p: pct(Number(m.montoActual) || 0, Number(m.metaTotal) || 0) })), m => {
         const a = Number(m.montoActual) || 0, t = Number(m.metaTotal) || 0, p = pct(a, t);
@@ -506,6 +507,22 @@ function movsDet(arr) {
     }).join('');
     return `<div class="det-sec">Recent activity</div>${l}`;
 }
+const fm = n => (n < 0 ? '-' : '') + money(Math.abs(n));
+function deudaPorSobre(t) {
+    const hi = D.historial || [], orden = (x, y) => String(x.fechaStr || '').localeCompare(String(y.fechaStr || '')) || (x.id - y.id);
+    const items = hi.filter(m => String(m.cuentaId) === String(t.id) && m.tipo === 'Gasto').sort(orden).map(m => ({ k: m.sobre || 'No envelope', r: Number(m.monto) || 0 }));
+    const bajar = (lista, monto) => { for (const it of lista) { if (monto <= 0.005) break; const x = Math.min(it.r, monto); it.r -= x; monto -= x; } return monto; };
+    hi.filter(m => m.tipo === 'Transferencia' && String(m.cuentaDestinoId) === String(t.id)).sort(orden).forEach(p => {
+        let resto = Number(p.monto) || 0;
+        [].concat(p.aplicaA || []).forEach(l => { resto = bajar(items.filter(it => it.k === l), resto); });
+        bajar(items, resto);
+    });
+    const debe = Math.abs(Math.min(0, Number(t.saldo) || 0)), suma = items.reduce((a, it) => a + it.r, 0);
+    if (debe - suma > 0.005) items.push({ k: 'No envelope', r: debe - suma }); else if (suma - debe > 0.005) bajar(items, suma - debe);
+    const g = {}; items.forEach(it => { if (it.r > 0.005) g[it.k] = (g[it.k] || 0) + it.r; });
+    return g;
+}
+function desgloseDeuda(g) { return Object.keys(g).sort((a, b) => g[b] - g[a]).map(k => `<div class="det-r" style="padding:6px 2px 6px 18px;font-size:13px"><span>${esc(k)}</span><b style="font-weight:600">${money(g[k])}</b></div>`).join(''); }
 function composicionCuenta(c, P) {
     const sv = v => v === true || v === 'TRUE' || v === 'true', fm = n => (n < 0 ? '-' : '') + money(Math.abs(n));
     const co = D.compromisos || [], ck = D.checkpay || [], saldo = Number(c.saldo) || 0;
@@ -517,15 +534,67 @@ function composicionCuenta(c, P) {
         return k && String(k.cuentaId) === String(c.id) && !(k.afectaDisponible === false || k.afectaDisponible === 'FALSE' || k.afectaDisponible === 'false');
     });
     const sP = pend.reduce((a, i) => a + (Number(i.monto) || 0), 0);
-    const libre = saldo - con.reduce((a, x) => a + x.monto, 0) - bk.reduce((a, k) => a + k.backup.monto, 0) - sP;
+    const tcs = (P.cu || []).filter(t => esTarjeta(t) && String(t.pagaDesde || '') === String(c.id) && (Number(t.saldo) || 0) < 0), sR = tcs.reduce((a, t) => a + Math.abs(Number(t.saldo)), 0);
+    const libre = saldo - con.reduce((a, x) => a + x.monto, 0) - bk.reduce((a, k) => a + k.backup.monto, 0) - sP - sR;
     let h = `<div class="det-sec">What's in this account</div>`;
     con.forEach(x => { h += filaDet(x.nombre, fm(x.monto)); });
     bk.forEach(k => { const m = Number(k.backup.meses) || 0; h += filaDet(`${k.nombre} backup` + (m ? ` · ${m} ${m === 1 ? 'month' : 'months'}` : ''), fm(k.backup.monto)); });
+    tcs.forEach(t => { h += filaDet('Reserved for ' + esc(t.apodo), fm(Math.abs(t.saldo))) + desgloseDeuda(deudaPorSobre(t)); });
     if (sP > 0) h += filaDet('Left to pay', fm(sP));
-    if (!con.length && !bk.length && !sP) h += `<div class="det-n">Nothing is set aside in this account.</div>`;
+    if (!con.length && !bk.length && !sP && !sR) h += `<div class="det-n">Nothing is set aside in this account.</div>`;
     h += filaDet(libre < 0 ? 'Short by' : 'Free to use', `<b>${fm(Math.abs(libre))}</b>`);
     exc.forEach(x => { h += filaDet(`${x.nombre} is over`, fm(Math.abs(x.monto))); });
     return h;
+}
+/* ---- Pagar una tarjeta y ajustes de cuenta (necesitan conexión: se aplican directo en la hoja) ---- */
+function formPago(c, P) {
+    const g = deudaPorSobre(c), orig = (P.cu || []).filter(x => !esTarjeta(x));
+    const claves = Object.keys(g).sort((a, b) => a === 'No envelope' ? -1 : b === 'No envelope' ? 1 : g[b] - g[a]);
+    return `<div class="det-sec">Pay this card</div>
+      <label class="field"><span>From</span><select id="pg-de" class="inp">${orig.map(x => `<option value="${esc(x.id)}" ${String(x.id) === String(c.pagaDesde) ? 'selected' : ''}>${esc(x.apodo)}</option>`).join('')}</select></label>
+      <label class="field" style="margin-top:8px"><span>Amount</span><input id="pg-monto" class="inp" type="number" inputmode="decimal" step="0.01" value="${Math.round(Math.abs(c.saldo) * 100) / 100}"></label>
+      <div style="display:flex;gap:8px;margin-top:8px">${[25, 50, 100].map(n => `<button type="button" onclick="pagoPct(${n})" style="flex:1;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:700;color:var(--mut)">${n}%</button>`).join('')}</div>
+      <div class="det-sec" style="margin-top:14px">Paying off (optional)</div>
+      ${claves.map(k => `<label class="det-r" style="align-items:center;cursor:pointer"><span style="display:flex;gap:10px;align-items:center;color:var(--fg)"><input type="checkbox" class="pg-chk" data-k="${esc(k)}" data-m="${Math.round(g[k] * 100) / 100}" onchange="pagoMarcados()" style="width:18px;height:18px">${esc(k)}</span><b>${money(g[k])}</b></label>`).join('')}
+      <div class="det-n">Tick what this payment settles. With nothing ticked it is applied from the oldest.</div>
+      <div id="pg-err" style="color:var(--red,#e5736f);font-size:13px;min-height:16px"></div>
+      <button class="btn" id="pg-btn" style="margin-top:6px" onclick="pagarTarjeta('${esc(c.id)}')">Register payment</button>`;
+}
+function pagoMarcados() { const m = [...document.querySelectorAll('.pg-chk:checked')].reduce((a, e) => a + parseFloat(e.dataset.m), 0); if (m > 0) $('pg-monto').value = Math.round(m * 100) / 100; }
+function pagoPct(n) { document.querySelectorAll('.pg-chk').forEach(e => e.checked = false); const t = [...document.querySelectorAll('.pg-chk')].reduce((a, e) => a + parseFloat(e.dataset.m), 0); $('pg-monto').value = Math.round(t * n) / 100; }
+async function pagarTarjeta(id) {
+    const monto = parseFloat($('pg-monto').value);
+    if (!(monto > 0)) { $('pg-err').textContent = 'Enter an amount greater than zero.'; return; }
+    const b = $('pg-btn'); b.disabled = true; $('pg-err').textContent = '';
+    try {
+        const r = await api('pagarTarjeta', { tarjetaId: id, origenId: $('pg-de').value, monto, aplicaA: [...document.querySelectorAll('.pg-chk:checked')].map(e => e.dataset.k), cid: nuevoCid(), fechaStr: fechaLocal() });
+        if (r.cuentas) D.cuentas = r.cuentas;
+        if (r.mov) D.historial = (D.historial || []).concat([r.mov]);
+        cacheD(); pintar(); abrirDet('cuenta', id); toast('Payment registered');
+    } catch (e) { $('pg-err').textContent = e.red ? 'You need a connection to register a payment.' : e.message; }
+    finally { b.disabled = false; }
+}
+function abrirAjustes(id) {
+    const c = (D.cuentas || []).find(x => String(x.id) === String(id)); if (!c) return;
+    const orig = (D.cuentas || []).filter(x => !esTarjeta(x)), sv = v => v === true || v === 'TRUE' || v === 'true';
+    $('det-body').innerHTML = `<div class="det-h">Edit ${esc(c.apodo)}</div>
+      <label class="field"><span>Name</span><input id="aj-nom" class="inp" value="${esc(c.apodo)}"></label>
+      <label class="field" style="margin-top:8px"><span>Bank</span><input id="aj-banco" class="inp" value="${esc(c.banco || '')}"></label>
+      <label class="det-r" style="align-items:center;cursor:pointer;margin-top:8px"><span style="color:var(--fg)">Counts as spending money</span><input id="aj-liq" type="checkbox" ${sv(c.liquida) ? 'checked' : ''} style="width:20px;height:20px"></label>
+      ${esTarjeta(c) ? `<label class="field" style="margin-top:8px"><span>Paid from</span><select id="aj-paga" class="inp"><option value="">Not set</option>${orig.map(x => `<option value="${esc(x.id)}" ${String(x.id) === String(c.pagaDesde) ? 'selected' : ''}>${esc(x.apodo)}</option>`).join('')}</select></label>` : ''}
+      <div class="det-n">Balances are changed from KODA on your computer.</div>
+      <div id="aj-err" style="color:var(--red,#e5736f);font-size:13px;min-height:16px"></div>
+      <button class="btn" id="aj-btn" style="margin-top:6px" onclick="guardarAjustes('${esc(c.id)}')">Save</button>`;
+}
+async function guardarAjustes(id) {
+    const nom = $('aj-nom').value.trim(); if (!nom) { $('aj-err').textContent = 'Add a name.'; return; }
+    const b = $('aj-btn'); b.disabled = true; $('aj-err').textContent = '';
+    try {
+        const r = await api('ajustarCuenta', { id, apodo: nom, banco: $('aj-banco').value.trim(), liquida: $('aj-liq').checked, pagaDesde: $('aj-paga') ? $('aj-paga').value : undefined });
+        if (r.cuentas) D.cuentas = r.cuentas;
+        cacheD(); pintar(); abrirDet('cuenta', id); toast('Saved');
+    } catch (e) { $('aj-err').textContent = e.red ? 'You need a connection to save changes.' : e.message; }
+    finally { b.disabled = false; }
 }
 function abrirDet(k, id) {
     const P = conPendientes(), hi = P.hi;
@@ -533,8 +602,8 @@ function abrirDet(k, id) {
     let h = '';
     if (k === 'cuenta') {
         const c = q(P.cu); if (!c) return;
-        h = `<div class="det-h">${esc(c.apodo)}</div><div class="det-big">${money(c.saldo)}</div>` + filaDet('Bank', esc(c.banco || '-')) + filaDet('Type', esc(c.tipo || 'Account')) + (esTarjeta(c) && c.limite ? filaDet('Credit limit', money(c.limite)) + filaDet('Available', money(Number(c.limite) + (Number(c.saldo) || 0))) : '') +
-            (esTarjeta(c) ? '' : composicionCuenta(c, P)) + movsDet(hi.filter(m => m.cuentaOrigen === c.apodo));
+        h = `<div style="display:flex;justify-content:space-between;align-items:center"><div class="det-h">${esc(c.apodo)}</div><button onclick="abrirAjustes('${esc(c.id)}')" aria-label="Account settings" style="background:var(--card);border:1px solid var(--line);border-radius:50%;width:38px;height:38px;display:grid;place-items:center;color:var(--mut)"><span class="ms">settings</span></button></div><div class="det-big">${money(c.saldo)}</div>` + filaDet('Bank', esc(c.banco || '-')) + filaDet('Type', esc(c.tipo || 'Account')) + (esTarjeta(c) && c.limite ? filaDet('Credit limit', money(c.limite)) + filaDet('Available', money(Number(c.limite) + (Number(c.saldo) || 0))) : '') + (esTarjeta(c) && Number(c.saldo) < 0 ? filaDet('You owe', fm(c.saldo)) + desgloseDeuda(deudaPorSobre(c)) + ((pg => pg ? filaDet('Paid from', esc(pg.apodo)) : '')((P.cu || []).find(z => String(z.id) === String(c.pagaDesde)))) : '') +
+            (esTarjeta(c) ? '' : composicionCuenta(c, P)) + (esTarjeta(c) && Number(c.saldo) < 0 ? formPago(c, P) : '') + movsDet(hi.filter(m => m.cuentaOrigen === c.apodo));
     } else if (k === 'sobre') {
         const s = q(P.so); if (!s) return;
         const m = Number(s.monto) || 0, g = Number(s.meta) || 0;

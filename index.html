@@ -276,6 +276,7 @@
             const cont = document.getElementById('lista-sobres-dashboard'); 
             cont.innerHTML = '';
             let sobresPendientes = sobresDB.filter(s => s.monto !== 0);
+            const enTarjeta = kodaDeudaTarjetasPorSobre();
             
             sobresPendientes.sort((a, b) => {
                 if (a.monto < 0 && b.monto >= 0) return -1;
@@ -312,7 +313,8 @@
                     <div class="mb-3"><p class="text-[15px] font-semibold truncate text-gray-300">${s.nombre}</p></div>
                     <div>
                         <h4 class="text-2xl font-semibold mb-1 ${colorTextoMonto}">$${s.monto.toLocaleString()}</h4>
-                        <p class="text-[11.5px] font-semibold text-koda-textMuted mb-4">of $${s.meta.toLocaleString()}</p>
+                        <p class="text-[11.5px] font-semibold text-koda-textMuted ${enTarjeta[s.nombre] ? 'mb-1' : 'mb-4'}">of $${s.meta.toLocaleString()}</p>
+                        ${enTarjeta[s.nombre] ? `<p class="text-[11.5px] font-semibold text-koda-steel mb-3 flex items-center gap-1"><span class="material-symbols-outlined text-[13px]">credit_card</span>$${Math.round(enTarjeta[s.nombre]).toLocaleString()} on card</p>` : ''}
                         <div class="w-full h-1.5 bg-koda-darkBg rounded-full overflow-hidden">
                             <div class="h-full ${colorBarra} rounded-full transition-all duration-500" style="width: ${porc}%"></div>
                         </div>
@@ -386,12 +388,54 @@
             document.getElementById('cuenta-tipo-tarjeta').className = `py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer outline-none ${esBanco ? off : on}`;
             document.getElementById('cuenta-saldo-label').innerText = esBanco ? 'Balance' : 'Credit limit';
             document.getElementById('cuenta-deuda-caja').classList.toggle('hidden', esBanco);
+            document.getElementById('cuenta-paga-caja').classList.toggle('hidden', esBanco);
         }
 
 
         // ==========================================
         // DETALLE DE CUENTA (de qué se compone el saldo)
         // ==========================================
+        function pagoMarcados() { const m = [...document.querySelectorAll('.dc-pago-chk:checked')].reduce((a, e) => a + parseFloat(e.dataset.m), 0); if (m > 0) document.getElementById('dc-pago-monto').value = Math.round(m * 100) / 100; }
+        function pagoPorcentaje(pc) { document.querySelectorAll('.dc-pago-chk').forEach(e => e.checked = false); const t = [...document.querySelectorAll('.dc-pago-chk')].reduce((a, e) => a + parseFloat(e.dataset.m), 0); document.getElementById('dc-pago-monto').value = Math.round(t * pc) / 100; }
+        function pagarTarjeta(id) {
+            const t = cuentasDB.find(x => x.id == id), de = cuentasDB.find(x => String(x.id) === String(document.getElementById('dc-pago-de').value));
+            const monto = Math.round((parseFloat(document.getElementById('dc-pago-monto').value) || 0) * 100) / 100;
+            if (!t || !de) return;
+            if (monto <= 0) return mostrarAlertaKoda("Amount required", "Add how much you are paying.");
+            if (monto > Math.abs(Math.min(0, Number(t.saldo) || 0)) + 0.005) return mostrarAlertaKoda("Payment too high", `${t.apodo} only owes $${Math.abs(t.saldo).toLocaleString()}.`);
+            const mov = { id: Date.now(), tipo: 'Transferencia', monto, desc: `${t.apodo} payment`, categoria: `To ${t.apodo}`, sobre: null,
+                cuentaOrigen: de.apodo, cuentaId: de.id, cuentaDestinoId: t.id, aplicaA: [...document.querySelectorAll('.dc-pago-chk:checked')].map(e => e.dataset.k), fechaStr: new Date().toISOString().split('.')[0] };
+            aplicarMovimientoContable(mov);
+            historialDB.push(mov);
+            kodaRefrescarVistas();
+            abrirDetalleCuenta(t.id);
+        }
+        // Deuda de una tarjeta, repartida por sobre: las compras más recientes son las que siguen debiéndose
+        function kodaDeudaPorSobre(tarjeta) {
+            const orden = (x, y) => String(x.fechaStr || '').localeCompare(String(y.fechaStr || '')) || (x.id - y.id);
+            const items = historialDB.filter(m => String(m.cuentaId) === String(tarjeta.id) && m.tipo === 'Gasto').sort(orden).map(m => ({ k: m.sobre || 'No envelope', r: Number(m.monto) || 0 }));
+            const bajar = (lista, monto) => { for (const it of lista) { if (monto <= 0.005) break; const t = Math.min(it.r, monto); it.r -= t; monto -= t; } return monto; };
+            historialDB.filter(m => m.tipo === 'Transferencia' && String(m.cuentaDestinoId) === String(tarjeta.id)).sort(orden).forEach(p => {
+                let resto = Number(p.monto) || 0;
+                [].concat(p.aplicaA || []).forEach(lbl => { resto = bajar(items.filter(it => it.k === lbl), resto); });
+                bajar(items, resto);
+            });
+            const debe = Math.abs(Math.min(0, Number(tarjeta.saldo) || 0)), suma = items.reduce((a, it) => a + it.r, 0);
+            if (debe - suma > 0.005) items.push({ k: 'No envelope', r: debe - suma });
+            else if (suma - debe > 0.005) bajar(items, suma - debe);
+            const g = {}; items.forEach(it => { if (it.r > 0.005) g[it.k] = (g[it.k] || 0) + it.r; });
+            return g;
+        }
+        function kodaDeudaTarjetasPorSobre() {
+            const tot = {};
+            cuentasDB.filter(t => t.tipo === 'Tarjeta Crédito').forEach(t => { const g = kodaDeudaPorSobre(t); Object.keys(g).forEach(k => { if (k !== 'No envelope') tot[k] = (tot[k] || 0) + g[k]; }); });
+            return tot;
+        }
+        function toggleDesgloseTarjeta(id) { const e = document.getElementById('dc-desg-' + id); if (e) e.classList.toggle('hidden'); }
+        function kodaReservaTarjetas(cuentaId) {
+            return cuentasDB.filter(t => t.tipo === 'Tarjeta Crédito' && String(t.pagaDesde || '') === String(cuentaId) && (Number(t.saldo) || 0) < 0)
+                .map(t => ({ nombre: t.apodo, monto: Math.abs(Number(t.saldo)) }));
+        }
         function abrirDetalleCuenta(id) {
             const c = cuentasDB.find(x => x.id == id);
             if (!c) return;
@@ -416,7 +460,37 @@
                 document.getElementById('dc-comp-titulo').innerText = 'Card summary';
                 comp = fila('credit_card', 'Credit limit', fm(limite))
                      + fila('trending_down', 'You owe', fm(-debe), { rojo: debe > 0 })
+                     + (() => { const g = kodaDeudaPorSobre(c); return Object.keys(g).sort((a, b) => g[b] - g[a]).map(k => `<div class="flex justify-between py-1 pl-7 text-[12px] text-koda-textMuted"><span>${k}</span><span>${fm(g[k])}</span></div>`).join(''); })()
                      + fila('', 'Available credit', fm(disp), { fuerte: true, borde: true });
+                const pg = cuentasDB.find(z => String(z.id) === String(c.pagaDesde));
+                if (pg) {
+                    const sv = sobresDB.filter(x => String(x.cuentaId) === String(pg.id) && x.monto > 0).reduce((a, x) => a + x.monto, 0);
+                    const bk = compromisosDB.filter(k => String(k.cuentaId) === String(pg.id) && k.backup && k.backup.monto > 0).reduce((a, k) => a + k.backup.monto, 0);
+                    const pe = checkpayDB.filter(i => !kodaSi(i.pagado) && (i.tipoOrigen === 'fijo' || i.tipoOrigen === 'deuda')).filter(i => { const k = compromisosDB.find(x => x.id == i.refId && x.tipo === i.tipoOrigen); return k && String(k.cuentaId) === String(pg.id); }).reduce((a, i) => a + (Number(i.monto) || 0), 0);
+                    const rs = kodaReservaTarjetas(pg.id).reduce((a, r) => a + r.monto, 0);
+                    const sobra = (Number(pg.saldo) || 0) - sv - bk - pe - rs;
+                    comp += fila('account_balance', 'Paid from', pg.apodo)
+                          + fila(sobra >= 0 ? 'check_circle' : 'warning', sobra >= 0 ? `Covered by ${pg.apodo}` : `${pg.apodo} is short by`, sobra >= 0 ? fm(debe) : fm(-sobra), { rojo: sobra < 0, colorIcono: sobra < 0 ? 'text-koda-red' : 'text-koda-steel' });
+                } else if (debe > 0) {
+                    comp += fila('account_balance', 'Paid from', 'Not set (use the gear)');
+                }
+                if (debe > 0) {
+                    const orig = cuentasDB.filter(x => x.tipo !== 'Tarjeta Crédito'), gDeuda = kodaDeudaPorSobre(c);
+                    comp += `<div class="border-t border-white/5 mt-2 pt-4 pb-3 flex flex-col gap-2.5">
+                        <p class="text-[11.5px] font-semibold text-koda-steel">Pay this card</p>
+                        <div class="flex gap-2">
+                            <select id="dc-pago-de" class="flex-1 min-w-0 bg-[#141820] border border-white/10 rounded-xl px-3 py-2.5 text-xs font-semibold text-white outline-none">${orig.map(x => `<option value="${x.id}" ${String(x.id) === String(c.pagaDesde) ? 'selected' : ''}>${x.apodo}</option>`).join('')}</select>
+                            <input id="dc-pago-monto" type="number" step="0.01" value="${Math.round(debe * 100) / 100}" onwheel="this.blur()" class="w-32 bg-[#141820] border border-white/10 rounded-xl px-3 py-2.5 text-xs font-semibold text-white text-right outline-none">
+                        </div>
+                        <div class="flex gap-2">${[25, 50, 100].map(pc => `<button type="button" onclick="pagoPorcentaje(${pc})" class="flex-1 py-2 rounded-full border border-white/10 text-[11.5px] font-semibold text-koda-textMuted hover:text-white cursor-pointer">${pc}%</button>`).join('')}</div>
+                        <div class="flex flex-col gap-1">
+                            <p class="text-[11.5px] font-semibold text-koda-steel">Paying off <span class="font-medium text-koda-textMuted">(optional)</span></p>
+                            ${Object.keys(gDeuda).sort((a, b) => (a === 'No envelope' ? -1 : b === 'No envelope' ? 1 : gDeuda[b] - gDeuda[a])).map(k => `<label class="flex items-center justify-between gap-3 py-1.5 cursor-pointer"><span class="flex items-center gap-2.5 min-w-0"><input type="checkbox" class="dc-pago-chk accent-[#66A5AD] w-4 h-4" data-k="${k.replace(/"/g, '&quot;')}" data-m="${Math.round(gDeuda[k] * 100) / 100}" onchange="pagoMarcados()"><span class="text-xs font-semibold text-white truncate">${k}</span></span><span class="text-xs font-semibold text-koda-textMuted">${fm(gDeuda[k])}</span></label>`).join('')}
+                            <p class="text-[11px] text-koda-textMuted leading-snug">Tick what this payment settles. With nothing ticked, KODA applies it from the oldest.</p>
+                        </div>
+                        <button type="button" onclick="pagarTarjeta(${c.id})" class="w-full py-3 rounded-full bg-koda-blue text-[#0A0D12] text-xs font-bold cursor-pointer">Register payment</button>
+                    </div>`;
+                }
             } else {
                 const saldo = Number(c.saldo) || 0;
                 const sobres = sobresDB.filter(s => String(s.cuentaId) === String(c.id));
@@ -430,7 +504,8 @@
                 const sumSobres = conDinero.reduce((a, s) => a + s.monto, 0);
                 const sumBackups = backups.reduce((a, k) => a + k.backup.monto, 0);
                 const sumPend = pend.reduce((a, i) => a + (Number(i.monto) || 0), 0);
-                const libre = saldo - sumSobres - sumBackups - sumPend;
+                const reservas = kodaReservaTarjetas(c.id), sumRes = reservas.reduce((a, r) => a + r.monto, 0);
+                const libre = saldo - sumSobres - sumBackups - sumPend - sumRes;
 
                 document.getElementById('dc-saldo-label').innerText = 'Balance';
                 document.getElementById('dc-saldo').innerText = fm(saldo);
@@ -438,8 +513,13 @@
                 document.getElementById('dc-comp-titulo').innerText = "What's in this account";
                 conDinero.forEach(s => { comp += fila('mail', s.nombre, fm(s.monto)); });
                 backups.forEach(k => { const m = Number(k.backup.meses) || 0; comp += fila('savings', `${k.nombre} backup` + (m ? ` · ${m} ${m === 1 ? 'month' : 'months'}` : ''), fm(k.backup.monto)); });
+                reservas.forEach(r => {
+                    const t = cuentasDB.find(z => z.apodo === r.nombre && z.tipo === 'Tarjeta Crédito'), g = t ? kodaDeudaPorSobre(t) : {};
+                    comp += `<div onclick="toggleDesgloseTarjeta(${t.id})" class="cursor-pointer">${fila('credit_card', `Reserved for ${r.nombre} <span class="material-symbols-outlined text-[14px] align-middle">expand_more</span>`, fm(r.monto))}</div>`
+                          + `<div id="dc-desg-${t.id}" class="hidden pl-7 pb-2">${Object.keys(g).sort((a, b) => g[b] - g[a]).map(k => `<div class="flex justify-between py-1 text-[12px] text-koda-textMuted"><span>${k}</span><span>${fm(g[k])}</span></div>`).join('')}</div>`;
+                });
                 if (sumPend > 0) comp += fila('event_upcoming', 'Left to pay', fm(sumPend));
-                if (!conDinero.length && !sumBackups && !sumPend) comp += `<p class="text-[12px] text-koda-textMuted py-3">Nothing is set aside in this account.</p>`;
+                if (!conDinero.length && !sumBackups && !sumPend && !sumRes) comp += `<p class="text-[12px] text-koda-textMuted py-3">Nothing is set aside in this account.</p>`;
                 comp += fila('', libre < 0 ? 'Short by' : 'Free to use', fm(Math.abs(libre)), { fuerte: true, borde: true, rojo: libre < 0 });
                 excedidos.forEach(s => { comp += fila('warning', `${s.nombre} is over`, fm(Math.abs(s.monto)), { rojo: true, colorIcono: 'text-koda-red' }); });
             }
@@ -484,6 +564,7 @@
 
         function abrirModalCrearCuenta() {
             document.getElementById('form-crear-cuenta').reset();
+            llenarPagaDesde('');
             document.getElementById('cuenta-id-edicion').value = '';
             document.getElementById('titulo-modal-cuenta').innerText = "New account";
             document.getElementById('btn-eliminar-cuenta').classList.add('hidden');
@@ -603,6 +684,9 @@
             kodaRefrescarVistas();
         }
 
+        function llenarPagaDesde(sel) {
+            document.getElementById('nueva-cuenta-paga-desde').innerHTML = '<option value="" class="bg-[#0A0D12]">Not set</option>' + cuentasDB.filter(x => x.tipo !== 'Tarjeta Crédito').map(x => `<option value="${x.id}" class="bg-[#0A0D12]" ${String(x.id) === String(sel) ? 'selected' : ''}>${x.apodo}</option>`).join('');
+        }
         function abrirModalEditarCuenta(id) {
             const cuenta = cuentasDB.find(c => c.id === id);
             if (!cuenta) return;
@@ -612,6 +696,7 @@
             document.getElementById('nueva-cuenta-sigla').value = cuenta.sigla;
             seleccionarTipoCuenta(cuenta.tipo);
             document.getElementById('nueva-cuenta-liquida').checked = cuenta.liquida === true;
+            llenarPagaDesde(cuenta.pagaDesde);
             // En tarjetas el saldo es negativo: se edita el límite y, aparte, lo que se debe
             const esTC = cuenta.tipo === 'Tarjeta Crédito';
             document.getElementById('nueva-cuenta-saldo').value = esTC ? (cuenta.limite || Math.abs(cuenta.saldo)) : Math.round((Number(cuenta.saldo) || 0) * 100) / 100;
@@ -664,7 +749,7 @@
             if (idEdicion) {
                 const cuenta = cuentasDB.find(c => c.id == idEdicion);
                 if (cuenta) {
-                    cuenta.apodo = apodo; cuenta.banco = banco; cuenta.sigla = sigla; cuenta.tipo = tipo; cuenta.colorClass = CUENTA_COLOR; cuenta.liquida = liquida;
+                    cuenta.apodo = apodo; cuenta.banco = banco; cuenta.sigla = sigla; cuenta.tipo = tipo; cuenta.colorClass = CUENTA_COLOR; cuenta.liquida = liquida; cuenta.pagaDesde = tipo === 'Tarjeta Crédito' ? (document.getElementById('nueva-cuenta-paga-desde').value || '') : '';
                     if (tipo === 'Tarjeta Crédito') {
                         if (saldo <= 0) { mostrarAlertaKoda("Missing info", "Add the credit limit of the card."); return; }
                         if (disponible > saldo) { mostrarAlertaKoda("Check the amounts", "Available cannot be higher than the credit limit."); return; }
@@ -677,7 +762,8 @@
             } else {
                 const nuevaCuenta = {
                     id: cuentasDB.length > 0 ? Math.max(...cuentasDB.map(c => c.id)) + 1 : 1,
-                    apodo, banco, saldo, sigla, colorClass: CUENTA_COLOR, tipo, liquida
+                    apodo, banco, saldo, sigla, colorClass: CUENTA_COLOR, tipo, liquida,
+                    pagaDesde: tipo === 'Tarjeta Crédito' ? (document.getElementById('nueva-cuenta-paga-desde').value || '') : ''
                 };
                 if (tipo === 'Tarjeta Crédito') {
                     if (saldo <= 0) { mostrarAlertaKoda("Missing info", "Add the credit limit of the card."); return; }
@@ -776,6 +862,11 @@
                         <span class="absolute left-1 top-1 w-4 h-4 rounded-full bg-white transition-transform duration-300 peer-checked:translate-x-4"></span>
                     </span>
                 </label>
+
+                <div id="cuenta-paga-caja" class="hidden bg-[#0A0D12] border border-white/5 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3">
+                    <span class="text-xs font-semibold text-white">Paid from</span>
+                    <select id="nueva-cuenta-paga-desde" class="bg-transparent text-xs font-semibold text-white text-right outline-none cursor-pointer"></select>
+                </div>
 
                 <div class="bg-[#0A0D12] border border-white/5 focus-within:border-koda-blue/40 rounded-2xl p-4 flex flex-col items-center justify-center gap-1 transition-colors">
                     <span class="text-[11.5px] font-semibold text-koda-steel" id="cuenta-saldo-label">Balance</span>
