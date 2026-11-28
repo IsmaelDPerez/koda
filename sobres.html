@@ -425,6 +425,7 @@
                             if(obj) obj.orden = index; 
                         });
                         kodaOrdenGuardar('sobres', { criterio: 'manual', etiqueta: 'Custom order' });
+                        kodaOrdenGuardar('sobres_ids', [...items].map(e => parseInt(e.getAttribute('data-id'))));
                         document.getElementById('label-orden-activo').innerText = 'Custom order';
                     }
                 });
@@ -476,6 +477,11 @@
             const g = kodaOrdenLeer('sobres');
             if (g && g.criterio && g.criterio !== 'manual') { aplicarOrdenSobres(g.criterio, g.etiqueta, true); return; }
             sobresDB.sort((a, b) => (a.orden ?? 9999) - (b.orden ?? 9999));
+            const ids = kodaOrdenLeer('sobres_ids');   // el orden arrastrado se guarda en este dispositivo (la hoja no lo guarda)
+            if (g && g.criterio === 'manual' && Array.isArray(ids)) {
+                const pos = x => { const i = ids.indexOf(x.id); return i < 0 ? 9999 : i; };
+                sobresDB.sort((a, b) => pos(a) - pos(b)); sobresDB.forEach((x, i) => { x.orden = i; });
+            }
             if (g && g.criterio === 'manual') {
                 document.getElementById('label-orden-activo').innerText = 'Custom order';
                 document.querySelectorAll('.item-orden').forEach(btn => {

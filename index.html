@@ -219,6 +219,9 @@
             const textTotal = document.getElementById('total-cuentas-text');
             const textDisp = document.getElementById('disponible-text');
             contDash.innerHTML = ''; let sumaTotal = 0;
+            // Orden que dejaste al arrastrar: KODA lo recuerda en este dispositivo
+            const ordenIds = kodaOrdenLeer('cuentas_ids');
+            if (Array.isArray(ordenIds)) { const pos = c => { const i = ordenIds.indexOf(c.id); return i < 0 ? 9999 : i; }; cuentasDB.sort((a, b) => pos(a) - pos(b)); }
             if (!cuentasDB.length) contDash.innerHTML = `<div class="flex flex-col items-center justify-center py-8 gap-1 text-koda-steel"><span class="material-symbols-outlined text-[28px] opacity-60">account_balance</span><p class="text-[12.5px] font-medium">No accounts yet. Use the + button to add one.</p></div>`;
             cuentasDB.forEach(c => {
                 sumaTotal += c.saldo; 
@@ -230,7 +233,7 @@
                     : `<span class="text-[14px] font-semibold">${c.sigla}</span>`;
 
                 contDash.innerHTML += `
-        <div onclick="abrirDetalleCuenta(${c.id})" class="flex justify-between items-center p-3 mb-1 rounded-xl cursor-pointer hover:bg-koda-darkBorder/50 transition-colors duration-200 group">
+        <div data-id="${c.id}" onclick="abrirDetalleCuenta(${c.id})" class="flex justify-between items-center p-3 mb-1 rounded-xl cursor-pointer hover:bg-koda-darkBorder/50 transition-colors duration-200 group">
             <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-full flex items-center justify-center overflow-hidden ${CUENTA_COLOR}">${iconoHtml}</div>
                 <div>
@@ -261,7 +264,13 @@
                 textDisp.innerText = textTotal.innerText;
                 det.innerText = cuentasDB.length ? 'Choose the account you spend from: edit an account and turn on "Counts as spending money".' : '';
             }
-            if (typeof Sortable !== 'undefined') new Sortable(contDash, { animation: 150, ghostClass: 'sortable-ghost' });
+            if (typeof Sortable !== 'undefined') {
+                if (window._sortCuentas) window._sortCuentas.destroy();
+                window._sortCuentas = new Sortable(contDash, { animation: 150, ghostClass: 'sortable-ghost', onEnd: () => {
+                    const ids = [...contDash.querySelectorAll('[data-id]')].map(e => parseInt(e.getAttribute('data-id')));
+                    kodaOrdenGuardar('cuentas_ids', ids);
+                } });
+            }
         }
 
         function toggleDesgloseDisponible() {
@@ -696,6 +705,7 @@
             document.getElementById('nueva-cuenta-sigla').value = cuenta.sigla;
             seleccionarTipoCuenta(cuenta.tipo);
             document.getElementById('nueva-cuenta-liquida').checked = cuenta.liquida === true;
+            document.getElementById('nueva-cuenta-dgii').checked = kodaSi(cuenta.impuestoDGII);
             llenarPagaDesde(cuenta.pagaDesde);
             // En tarjetas el saldo es negativo: se edita el límite y, aparte, lo que se debe
             const esTC = cuenta.tipo === 'Tarjeta Crédito';
@@ -749,7 +759,7 @@
             if (idEdicion) {
                 const cuenta = cuentasDB.find(c => c.id == idEdicion);
                 if (cuenta) {
-                    cuenta.apodo = apodo; cuenta.banco = banco; cuenta.sigla = sigla; cuenta.tipo = tipo; cuenta.colorClass = CUENTA_COLOR; cuenta.liquida = liquida; cuenta.pagaDesde = tipo === 'Tarjeta Crédito' ? (document.getElementById('nueva-cuenta-paga-desde').value || '') : '';
+                    cuenta.apodo = apodo; cuenta.banco = banco; cuenta.sigla = sigla; cuenta.tipo = tipo; cuenta.colorClass = CUENTA_COLOR; cuenta.liquida = liquida; cuenta.impuestoDGII = document.getElementById('nueva-cuenta-dgii').checked; cuenta.pagaDesde = tipo === 'Tarjeta Crédito' ? (document.getElementById('nueva-cuenta-paga-desde').value || '') : '';
                     if (tipo === 'Tarjeta Crédito') {
                         if (saldo <= 0) { mostrarAlertaKoda("Missing info", "Add the credit limit of the card."); return; }
                         if (disponible > saldo) { mostrarAlertaKoda("Check the amounts", "Available cannot be higher than the credit limit."); return; }
@@ -763,6 +773,7 @@
                 const nuevaCuenta = {
                     id: cuentasDB.length > 0 ? Math.max(...cuentasDB.map(c => c.id)) + 1 : 1,
                     apodo, banco, saldo, sigla, colorClass: CUENTA_COLOR, tipo, liquida,
+                    impuestoDGII: document.getElementById('nueva-cuenta-dgii').checked,
                     pagaDesde: tipo === 'Tarjeta Crédito' ? (document.getElementById('nueva-cuenta-paga-desde').value || '') : ''
                 };
                 if (tipo === 'Tarjeta Crédito') {
@@ -858,6 +869,15 @@
                     <span class="text-xs font-semibold text-white">Counts as spending money</span>
                     <span class="relative inline-flex items-center">
                         <input type="checkbox" id="nueva-cuenta-liquida" class="peer sr-only">
+                        <span class="block w-10 h-6 rounded-full bg-white/10 peer-checked:bg-koda-blue transition-colors duration-300"></span>
+                        <span class="absolute left-1 top-1 w-4 h-4 rounded-full bg-white transition-transform duration-300 peer-checked:translate-x-4"></span>
+                    </span>
+                </label>
+
+                <label class="bg-[#0A0D12] border border-white/5 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer">
+                    <span class="text-xs font-semibold text-white">Bank charges the 0.20% DGII tax<span class="block text-[11px] font-medium text-koda-textMuted">On bill payments and card payments</span></span>
+                    <span class="relative inline-flex items-center flex-shrink-0">
+                        <input type="checkbox" id="nueva-cuenta-dgii" class="peer sr-only">
                         <span class="block w-10 h-6 rounded-full bg-white/10 peer-checked:bg-koda-blue transition-colors duration-300"></span>
                         <span class="absolute left-1 top-1 w-4 h-4 rounded-full bg-white transition-transform duration-300 peer-checked:translate-x-4"></span>
                     </span>
