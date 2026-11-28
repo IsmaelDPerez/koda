@@ -1383,7 +1383,7 @@ function abrirModalMovimiento(esEdicion = false) {
         const toggleS = document.getElementById('toggle-sobre');
         if (toggleS) toggleS.checked = false;
         toggleAnimacionSobres(false);
-        const toggleT = document.getElementById('toggle-terceros'); if (toggleT) toggleT.checked = false;
+        
         renderizarSobresParaGasto();   // los sobres se cargan después de que abre la página: se vuelven a pintar cada vez que se abre el formulario
 
         const btnSubmit = document.querySelector('#modal-movimiento button[type="submit"]');
@@ -1525,11 +1525,11 @@ const kodaSi = v => v === true || v === 'TRUE' || v === 'true';
 const KODA_COMISION_TRANSF = 0.002;   // 0.20 %: lo que cobra el banco por transferir a otro banco; sale de la cuenta origen, aparte del monto
 const kodaIngresoReal = m => m.tipo === 'Ingreso' && !kodaSi(m.excluirReporte);   // los "Move" de saldos iniciales no son ingresos
 
-function kodaImpuestoDGII(monto) { return Math.round((Number(monto) || 0) * 0.2) / 100; }   // 0.20%, redondeado a centavos
+function kodaImpuestoDGII(monto) { return 0; }   // la DGII ya no se calcula automáticamente
 function kodaComisionTransf(origen, destino, monto) {
     // Mover dinero entre TUS cuentas no lleva impuesto. Pagar una tarjeta de crédito sí: la DGII cobra el 0.20%
     // (solo en las cuentas donde activaste "Bank charges the 0.20% DGII tax")
-    if (origen && kodaSi(origen.impuestoDGII) && destino && destino.tipo === 'Tarjeta Crédito') return kodaImpuestoDGII(monto);
+    if (false && destino && destino.tipo === 'Tarjeta Crédito') return kodaImpuestoDGII(monto);
     return 0;
 }
 
@@ -1585,7 +1585,7 @@ function aplicarMovimientoContable(mov) {
 
     cuenta.saldo -= monto;                 // todo lo demás sale de la cuenta origen
     // Impuesto DGII (0.20%): pagos de compromisos y deudas, y gastos marcados como "enviado a otra persona"
-    if (!mov.automatico && kodaSi(cuenta.impuestoDGII) && (mov.tipo === 'Pago de Compromiso' || mov.tipo === 'Pago de Deuda' || (mov.tipo === 'Gasto' && mov.terceros))) {
+    if (false && (mov.tipo === 'Pago de Compromiso' || mov.tipo === 'Pago de Deuda' || (mov.tipo === 'Gasto' && mov.terceros))) {
         const imp = kodaImpuestoDGII(monto);
         if (imp) { cuenta.saldo -= imp; mov.comision = imp; } else delete mov.comision;
     } else if (mov.tipo !== 'Transferencia') delete mov.comision;
@@ -1689,7 +1689,6 @@ async function confirmarMovimiento() {
     if (tipoActual === 'gasto') {
         const afecta = document.getElementById('toggle-sobre')?.checked && sobreSeleccionado;
         mov = { ...base, tipo: 'Gasto', desc: descRaw || 'Expense', categoria: afecta ? sobreSeleccionado : categoriaSeleccionada, sobre: afecta ? sobreSeleccionado : null };
-        if (document.getElementById('toggle-terceros')?.checked) mov.terceros = true;
     } else if (tipoActual === 'ingreso') {
         mov = { ...base, tipo: 'Ingreso', desc: descRaw || 'Income', categoria: categoriaSeleccionada, sobre: null };
     } else if (tipoActual === 'mover') {
@@ -1891,7 +1890,7 @@ function abrirModalEdicion(id) {
             autoAsignarMonto(document.querySelector(`.pill-meta-item[data-id="${mov.metaId}"]`), null, 'meta-item', 'gold');
         }
 
-        const toggleTerc = document.getElementById('toggle-terceros'); if (toggleTerc) toggleTerc.checked = !!mov.terceros;
+        
         const toggleSobre = document.getElementById('toggle-sobre');
         if (tipoClave === 'gasto' && mov.sobre && toggleSobre) {
             toggleSobre.checked = true;
