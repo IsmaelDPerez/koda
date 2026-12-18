@@ -118,7 +118,15 @@
 
             <div class="lg:col-span-3 flex flex-col gap-5">
                 <div class="bg-koda-darkCard border border-koda-darkBorder rounded-[1.5rem] p-6 flex flex-col items-center relative flex-1">
-                    <h3 class="text-xl font-semibold mb-8 text-center w-full truncate text-white" id="det-nombre">Selecting...</h3>
+                    <div id="det-acciones" class="absolute top-4 right-4 flex items-center gap-2 hidden">
+                        <button type="button" title="Edit goal" onclick="openModalEdit(currentGoalId, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors cursor-pointer outline-none">
+                            <span class="material-symbols-outlined text-[16px]">edit</span>
+                        </button>
+                        <button type="button" title="Delete goal" onclick="askDeleteGoal(currentGoalId, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors cursor-pointer outline-none">
+                            <span class="material-symbols-outlined text-[16px]">delete</span>
+                        </button>
+                    </div>
+                    <h3 class="text-xl font-semibold mb-8 text-center w-full truncate text-white px-10" id="det-nombre">Selecting...</h3>
                     <div class="w-48 h-48 relative">
                         <canvas id="detailRadial"></canvas>
                         <div class="absolute inset-0 flex items-center justify-center mt-1"><span class="text-5xl font-semibold text-white" id="det-porc">0%</span></div>
@@ -237,6 +245,9 @@
                 </div>
 
                 <div class="flex items-center justify-end gap-3 pt-2 border-t border-white/5 mt-2">
+                    <button type="button" id="btn-delete-goal" onclick="askDeleteGoal(editingGoalId, event)" class="hidden mr-auto px-4 py-2.5 text-xs font-semibold text-koda-steel hover:text-white rounded-full hover:bg-white/5 transition-colors cursor-pointer outline-none flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px]">delete</span>Delete
+                    </button>
                     <button type="button" onclick="closeModal('modal-create-goal')" class="px-5 py-2.5 text-xs font-semibold text-koda-steel hover:text-white rounded-full hover:bg-white/5 transition-colors cursor-pointer outline-none">Cancel</button>
                     <!-- Button Confirm Cyan (Aqua) -->
                     <button type="submit" id="btn-save-goal" class="px-8 py-3 text-xs font-semibold rounded-full bg-koda-blue text-[#131722] hover:bg-[#7ab5bd] transition-colors cursor-pointer outline-none">Confirm</button>
@@ -501,6 +512,12 @@
         function initializeGoalsView() {
             restaurarOrdenMetas();
             localGoalsDB = typeof metasDB !== 'undefined' ? metasDB : [];
+            rebuildGoalHistory();
+            checkSelectedGoalUrl();
+            initGlobalDashboard();
+        }
+
+        function rebuildGoalHistory() {
             mockContributionsHistory = {};
             let months = ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'];
             
@@ -515,9 +532,6 @@
                     realAcumulado: [acumulado, acumulado*2, acumulado*3, acumulado*4, acumulado*5, m.montoActual]
                 };
             });
-
-            checkSelectedGoalUrl();
-            initGlobalDashboard();
         }
 
         function initGlobalDashboard() {
@@ -545,8 +559,27 @@
                 currentGoalId = activeWithMoney.length > 0 ? activeWithMoney[0].id : active[0].id;
             }
             
+            if (currentGoalId && !active.some(m => m.id === currentGoalId)) currentGoalId = active.length ? active[0].id : null;
             renderMainList();
             if(currentGoalId) loadGoalDetail(currentGoalId);
+            else clearGoalDetail();
+        }
+
+        function clearGoalDetail() {
+            document.getElementById('det-acciones').classList.add('hidden');
+            document.getElementById('det-nombre').innerText = 'No active goals';
+            document.getElementById('det-actual').innerText = '$0';
+            document.getElementById('det-meta').innerText = 'of $0';
+            document.getElementById('det-porc').innerText = '0%';
+            document.getElementById('insight-faltante').innerText = '0';
+            document.getElementById('insight-quincenas').innerText = '-';
+            document.getElementById('insight-sugerido').innerText = '-';
+            document.getElementById('insight-tiempo').innerText = '-';
+            const b = document.getElementById('insight-estado'); b.className = 'text-[11.5px] font-semibold px-3 py-1.5 rounded-full bg-white/5 text-koda-steel'; b.innerText = '-'; b.onclick = null;
+            document.getElementById('det-ideal-txt').innerText = 'Ideal: $0';
+            updateRadialChartDetail(0, '#66A5AD');
+            if (chartArea) { chartArea.destroy(); chartArea = null; }
+            if (chartBarras) { chartBarras.destroy(); chartBarras = null; }
         }
 
         function renderMainList() {
@@ -597,6 +630,8 @@
             renderMainList(); 
             
             const meta = localGoalsDB.find(m => m.id === id);
+            if (!meta) { clearGoalDetail(); return; }
+            document.getElementById('det-acciones').classList.remove('hidden');
             
             let dataH = mockContributionsHistory[id];
             if (!dataH) {
@@ -668,6 +703,35 @@
             });
         }
 
+        function askDeleteGoal(id, event) {
+            if (event) event.stopPropagation();
+            const meta = localGoalsDB.find(m => m.id === id);
+            if (!meta) return;
+            kodaConfirmarEliminar(`"${meta.nombre}"`, () => deleteGoal(id), "This goal will be removed. Past contributions stay in your history.");
+        }
+
+        function deleteGoal(id) {
+            const i = metasDB.findIndex(m => m.id === id);
+            if (i < 0) return;
+            metasDB.splice(i, 1);
+            if (currentGoalId === id) currentGoalId = null;
+            closeModal('modal-create-goal'); closeModal('modal-all-goals'); closeModal('modal-achievements');
+            rebuildGoalHistory();
+            initGlobalDashboard();
+        }
+
+        function reopenGoal(id, event) {
+            if (event) event.stopPropagation();
+            const meta = localGoalsDB.find(m => m.id === id);
+            if (!meta) return;
+            kodaConfirmar("Reopen goal", "It will move back to your active goals.", () => {
+                meta.completadaReal = false; meta.fechaFinReal = null;
+                currentGoalId = meta.id;
+                closeModal('modal-achievements');
+                initGlobalDashboard();
+            }, 'Reopen', 'undo');
+        }
+
         function openModal(id) { 
             const m = document.getElementById(id); 
             if (!m) return;
@@ -695,6 +759,7 @@
             editingGoalId = null;
             document.getElementById('form-create-goal').reset();
             document.getElementById('title-modal-create').innerText = "New saving goal";
+            document.getElementById('btn-delete-goal').classList.add('hidden');
             document.getElementById('koda-helper-create').innerText = '';
             document.getElementById('new-goal-date').value = '';
             document.getElementById('display-goal-date').innerText = 'Select date';
@@ -708,18 +773,25 @@
             editingGoalId = id;
             const meta = localGoalsDB.find(m => m.id === id);
             
+            if (!meta) return;
             document.getElementById('title-modal-create').innerText = "Edit saving goal";
+            document.getElementById('btn-delete-goal').classList.remove('hidden');
             
             document.getElementById('new-goal-name').value = meta.nombre;
             document.getElementById('new-goal-total').value = meta.metaTotal;
             document.getElementById('new-goal-saved').value = meta.montoActual;
             
-            let fechaArr = meta.fechaLimite.split('-');
-            let fVal = `${fechaArr[0]}-${fechaArr[1]}`;
-            document.getElementById('new-goal-date').value = fVal;
             const display = document.getElementById('display-goal-date');
-            display.innerText = `${kodaMonthsShort[parseInt(fechaArr[1])-1]} ${fechaArr[0]}`;
-            display.classList.replace('text-koda-steel', 'text-white');
+            let fechaArr = String(meta.fechaLimite || '').split('-');
+            if (fechaArr.length >= 2 && !isNaN(parseInt(fechaArr[1]))) {
+                document.getElementById('new-goal-date').value = `${fechaArr[0]}-${fechaArr[1]}`;
+                display.innerText = `${kodaMonthsShort[parseInt(fechaArr[1])-1]} ${fechaArr[0]}`;
+                display.classList.replace('text-koda-steel', 'text-white');
+            } else {
+                document.getElementById('new-goal-date').value = '';
+                display.innerText = 'Select date';
+                display.classList.replace('text-white', 'text-koda-steel');
+            }
             
             document.getElementById('new-goal-q1').value = meta.cuotaIdeal / 2;
             document.getElementById('new-goal-q2').value = meta.cuotaIdeal / 2;
@@ -727,6 +799,7 @@
             calcularSugerenciaKoda();
             openModal('modal-create-goal');
             closeModal('modal-all-goals');
+            closeModal('modal-achievements');
         }
 
         document.querySelectorAll('.input-calc').forEach(input => { input.addEventListener('input', calcularSugerenciaKoda); });
@@ -764,17 +837,20 @@
                 let meta = localGoalsDB.find(m => m.id === editingGoalId);
                 meta.nombre = nombre; meta.metaTotal = total; meta.montoActual = acumulado;
                 meta.fechaLimite = fecha + "-28"; meta.cuotaIdeal = q1 + q2;
-                meta.completadaReal = acumulado >= total;
+                // Si el monto ya no alcanza la meta, vuelve a estar activa. Nunca se archiva sola al editar.
+                if (acumulado < total) { meta.completadaReal = false; meta.fechaFinReal = null; }
+                currentGoalId = meta.id;
             } else {
                 const nuevaMeta = {
-                    id: localGoalsDB.length + 10, nombre: nombre, montoActual: acumulado, metaTotal: total,
+                    id: Math.max(9, ...localGoalsDB.map(m => Number(m.id) || 0)) + 1, nombre: nombre, montoActual: acumulado, metaTotal: total,
                     fechaInicio: new Date().toISOString().split('T')[0], fechaLimite: fecha + "-28",
-                    completadaReal: acumulado >= total, fechaFinReal: null, cuotaIdeal: q1 + q2
+                    completadaReal: false, fechaFinReal: null, cuotaIdeal: q1 + q2
                 };
                 localGoalsDB.push(nuevaMeta);
                 currentGoalId = nuevaMeta.id; 
             }
             
+            rebuildGoalHistory();
             initGlobalDashboard();
             await kodaConfirmarYCerrar('modal-create-goal', () => closeModal('modal-create-goal'));
         }
@@ -808,6 +884,9 @@
                             <button onclick="openModalEdit(${m.id}, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors shadow-sm cursor-pointer outline-none">
                                 <span class="material-symbols-outlined text-[16px]">edit</span>
                             </button>
+                            <button onclick="askDeleteGoal(${m.id}, event)" title="Delete goal" class="w-8 h-8 -ml-2 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors shadow-sm cursor-pointer outline-none">
+                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                            </button>
                         </div>
                     </div>
                     <div class="cursor-pointer" onclick="loadGoalDetail(${m.id}); closeModal('modal-all-goals')">
@@ -824,8 +903,8 @@
             let orden = currentSortAchievements;
             
             completed.sort((a,b) => {
-                if(orden === 'recientes') return new Date(b.fechaFinReal) - new Date(a.fechaFinReal);
-                if(orden === 'antiguas') return new Date(a.fechaFinReal) - new Date(b.fechaFinReal);
+                if(orden === 'recientes') return new Date(b.fechaFinReal || 0) - new Date(a.fechaFinReal || 0);
+                if(orden === 'antiguas') return new Date(a.fechaFinReal || 0) - new Date(b.fechaFinReal || 0);
                 if(orden === 'mayor') return b.metaTotal - a.metaTotal;
                 if(orden === 'menor') return a.metaTotal - b.metaTotal;
             });
@@ -838,8 +917,13 @@
                     <p class="font-semibold text-base text-white mb-2 truncate">${m.nombre}</p>
                     <h4 class="text-xl font-semibold text-koda-gold mb-4">$${m.metaTotal.toLocaleString()}</h4>
                     <div class="flex justify-between items-center pt-3 border-t border-white/5">
-                        <span class="text-[11.5px] font-semibold text-koda-steel">${calcTimeSpent(m.fechaInicio, m.fechaFinReal)}</span>
-                        <span class="text-[11.5px] font-semibold text-koda-steel">${new Date(m.fechaFinReal).getFullYear()}</span>
+                        <span class="text-[11.5px] font-semibold text-koda-steel">${m.fechaFinReal ? calcTimeSpent(m.fechaInicio, m.fechaFinReal) : '-'}</span>
+                        <span class="text-[11.5px] font-semibold text-koda-steel">${m.fechaFinReal ? new Date(m.fechaFinReal).getFullYear() : '-'}</span>
+                    </div>
+                    <div class="flex items-center gap-2 pt-3">
+                        <button type="button" onclick="reopenGoal(${m.id}, event)" class="flex-1 h-8 rounded-full bg-white/5 hover:bg-white/10 text-[11.5px] font-semibold text-koda-steel hover:text-white transition-colors cursor-pointer outline-none">Reopen</button>
+                        <button type="button" title="Edit goal" onclick="openModalEdit(${m.id}, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors cursor-pointer outline-none"><span class="material-symbols-outlined text-[16px]">edit</span></button>
+                        <button type="button" title="Delete goal" onclick="askDeleteGoal(${m.id}, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors cursor-pointer outline-none"><span class="material-symbols-outlined text-[16px]">delete</span></button>
                     </div>
                 </div>`;
             });
