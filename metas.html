@@ -117,15 +117,8 @@
             </aside>
 
             <div class="lg:col-span-3 flex flex-col gap-5">
-                <div class="bg-koda-darkCard border border-koda-darkBorder rounded-[1.5rem] p-6 flex flex-col items-center relative flex-1">
-                    <div id="det-acciones" class="absolute top-4 right-4 flex items-center gap-2 hidden">
-                        <button type="button" title="Edit goal" onclick="openModalEdit(currentGoalId, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors cursor-pointer outline-none">
-                            <span class="material-symbols-outlined text-[16px]">edit</span>
-                        </button>
-                        <button type="button" title="Delete goal" onclick="askDeleteGoal(currentGoalId, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors cursor-pointer outline-none">
-                            <span class="material-symbols-outlined text-[16px]">delete</span>
-                        </button>
-                    </div>
+                <div class="group bg-koda-darkCard border border-koda-darkBorder rounded-[1.5rem] p-6 flex flex-col items-center relative flex-1">
+                    <div id="det-acciones" class="absolute top-4 right-4 hidden"></div>
                     <h3 class="text-xl font-semibold mb-8 text-center w-full truncate text-white px-10" id="det-nombre">Selecting...</h3>
                     <div class="w-48 h-48 relative">
                         <canvas id="detailRadial"></canvas>
@@ -631,7 +624,7 @@
             
             const meta = localGoalsDB.find(m => m.id === id);
             if (!meta) { clearGoalDetail(); return; }
-            document.getElementById('det-acciones').classList.remove('hidden');
+            const da = document.getElementById('det-acciones'); da.innerHTML = goalGearHtml('menu-det', id, false); da.classList.remove('hidden');
             
             let dataH = mockContributionsHistory[id];
             if (!dataH) {
@@ -701,6 +694,19 @@
                 currentGoalId = null;
                 initGlobalDashboard();
             });
+        }
+
+        // Engranaje minimalista: aparece solo al pasar el cursor por la tarjeta (el padre lleva la clase "group")
+        function closeGoalMenus() { document.querySelectorAll('.koda-dropdown').forEach(d => d.classList.add('hidden')); }
+        function goalGearHtml(menuId, id, completed) {
+            const item = (label, icon, call) => `<button type="button" onclick="closeGoalMenus(); ${call}" class="w-full px-3 py-2 rounded-xl text-left text-[11.5px] font-semibold text-koda-steel hover:text-white hover:bg-white/5 flex items-center gap-2.5 transition-colors cursor-pointer outline-none"><span class="material-symbols-outlined text-[16px]">${icon}</span>${label}</button>`;
+            return `<div class="relative">
+                <button type="button" title="Options" onclick="kodaUiToggle('${menuId}')" class="w-8 h-8 rounded-full flex items-center justify-center text-koda-steel hover:text-white hover:bg-white/5 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-all cursor-pointer outline-none"><span class="material-symbols-outlined text-[18px]">settings</span></button>
+                <div id="${menuId}" class="koda-dropdown hidden absolute right-0 top-full mt-1 w-[168px] bg-[#141820] border border-white/10 rounded-2xl shadow-2xl z-50 p-1.5 flex flex-col gap-0.5 backdrop-blur-md" onclick="event.stopPropagation()">
+                    ${completed ? item('Reopen', 'undo', `reopenGoal(${id}, event)`) : ''}
+                    ${item('Edit goal', 'edit', `openModalEdit(${id}, event)`)}
+                    ${item('Delete goal', 'delete', `askDeleteGoal(${id}, event)`)}
+                </div></div>`;
         }
 
         function askDeleteGoal(id, event) {
@@ -874,19 +880,14 @@
                 let barColor = porc >= 100 ? 'bg-koda-gold' : 'bg-koda-blue';
                 
                 grid.innerHTML += `
-                <div data-id="${m.id}" class="rounded-2xl p-5 transition-all duration-300 bg-[#0A0D12] border border-white/5 hover:border-white/20 flex flex-col ${op}">
+                <div data-id="${m.id}" class="group rounded-2xl p-5 transition-all duration-300 bg-[#0A0D12] border border-white/5 hover:border-white/20 flex flex-col ${op}">
                     <div class="flex justify-between items-center mb-4">
                         <div class="flex items-center gap-3">
                             <p class="font-semibold text-[15px] truncate pr-2 text-white cursor-pointer" onclick="loadGoalDetail(${m.id}); closeModal('modal-all-goals')">${m.nombre}</p>
                         </div>
                         <div class="flex items-center gap-4">
                             <span class="text-sm font-semibold text-white">${porc}%</span>
-                            <button onclick="openModalEdit(${m.id}, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors shadow-sm cursor-pointer outline-none">
-                                <span class="material-symbols-outlined text-[16px]">edit</span>
-                            </button>
-                            <button onclick="askDeleteGoal(${m.id}, event)" title="Delete goal" class="w-8 h-8 -ml-2 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors shadow-sm cursor-pointer outline-none">
-                                <span class="material-symbols-outlined text-[16px]">delete</span>
-                            </button>
+                            ${goalGearHtml('menu-all-' + m.id, m.id, false)}
                         </div>
                     </div>
                     <div class="cursor-pointer" onclick="loadGoalDetail(${m.id}); closeModal('modal-all-goals')">
@@ -913,17 +914,13 @@
             
             completed.forEach(m => {
                 grid.innerHTML += `
-                <div class="bg-[#0A0D12] border border-white/5 hover:border-koda-gold/30 rounded-2xl p-5 transition-colors">
-                    <p class="font-semibold text-base text-white mb-2 truncate">${m.nombre}</p>
+                <div class="group relative bg-[#0A0D12] border border-white/5 hover:border-koda-gold/30 rounded-2xl p-5 transition-colors">
+                    <div class="absolute top-3 right-3">${goalGearHtml('menu-ach-' + m.id, m.id, true)}</div>
+                    <p class="font-semibold text-base text-white mb-2 truncate pr-8">${m.nombre}</p>
                     <h4 class="text-xl font-semibold text-koda-gold mb-4">$${m.metaTotal.toLocaleString()}</h4>
                     <div class="flex justify-between items-center pt-3 border-t border-white/5">
                         <span class="text-[11.5px] font-semibold text-koda-steel">${m.fechaFinReal ? calcTimeSpent(m.fechaInicio, m.fechaFinReal) : '-'}</span>
                         <span class="text-[11.5px] font-semibold text-koda-steel">${m.fechaFinReal ? new Date(m.fechaFinReal).getFullYear() : '-'}</span>
-                    </div>
-                    <div class="flex items-center gap-2 pt-3">
-                        <button type="button" onclick="reopenGoal(${m.id}, event)" class="flex-1 h-8 rounded-full bg-white/5 hover:bg-white/10 text-[11.5px] font-semibold text-koda-steel hover:text-white transition-colors cursor-pointer outline-none">Reopen</button>
-                        <button type="button" title="Edit goal" onclick="openModalEdit(${m.id}, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors cursor-pointer outline-none"><span class="material-symbols-outlined text-[16px]">edit</span></button>
-                        <button type="button" title="Delete goal" onclick="askDeleteGoal(${m.id}, event)" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-koda-steel hover:text-white flex items-center justify-center transition-colors cursor-pointer outline-none"><span class="material-symbols-outlined text-[16px]">delete</span></button>
                     </div>
                 </div>`;
             });
