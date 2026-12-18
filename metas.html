@@ -117,9 +117,8 @@
             </aside>
 
             <div class="lg:col-span-3 flex flex-col gap-5">
-                <div class="group bg-koda-darkCard border border-koda-darkBorder rounded-[1.5rem] p-6 flex flex-col items-center relative flex-1">
-                    <div id="det-acciones" class="absolute top-4 right-4 hidden"></div>
-                    <h3 class="text-xl font-semibold mb-8 text-center w-full truncate text-white px-10" id="det-nombre">Selecting...</h3>
+                <div class="bg-koda-darkCard border border-koda-darkBorder rounded-[1.5rem] p-6 flex flex-col items-center relative flex-1">
+                    <h3 class="text-xl font-semibold mb-8 text-center w-full truncate text-white" id="det-nombre">Selecting...</h3>
                     <div class="w-48 h-48 relative">
                         <canvas id="detailRadial"></canvas>
                         <div class="absolute inset-0 flex items-center justify-center mt-1"><span class="text-5xl font-semibold text-white" id="det-porc">0%</span></div>
@@ -559,7 +558,6 @@
         }
 
         function clearGoalDetail() {
-            document.getElementById('det-acciones').classList.add('hidden');
             document.getElementById('det-nombre').innerText = 'No active goals';
             document.getElementById('det-actual').innerText = '$0';
             document.getElementById('det-meta').innerText = 'of $0';
@@ -624,7 +622,6 @@
             
             const meta = localGoalsDB.find(m => m.id === id);
             if (!meta) { clearGoalDetail(); return; }
-            const da = document.getElementById('det-acciones'); da.innerHTML = goalGearHtml('menu-det', id, false); da.classList.remove('hidden');
             
             let dataH = mockContributionsHistory[id];
             if (!dataH) {
